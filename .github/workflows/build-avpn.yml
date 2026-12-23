@@ -47,11 +47,28 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Prepare Flutter, native VPN core and dependencies
-        uses: ./hiddify/.github/actions/setup-flutter
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
-          platform: android-apk
-          generated-code: "false"
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+
+      - name: Install Android build tools
+        working-directory: hiddify
+        shell: bash
+        run: |
+          set -euo pipefail
+          dart pub global activate fastforge
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare Flutter packages and VPN core
+        working-directory: hiddify
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.pub-cache/bin:$PATH"
+          make android-apk-prepare
 
       - name: Apply A-VPN branding
         working-directory: hiddify
