@@ -1,0 +1,83 @@
+name: Build A-VPN Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-avpn.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build A-VPN APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CHANNEL: prod
+      SENTRY_DSN: ""
+    steps:
+      - name: Checkout Hiddify VPN engine and app
+        uses: actions/checkout@v4
+        with:
+          repository: hiddify/hiddify-app
+          ref: main
+          path: hiddify
+          submodules: recursive
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Prepare Flutter, native VPN core and dependencies
+        uses: ./hiddify/.github/actions/setup-flutter
+        with:
+          platform: android-apk
+          generated-code: "false"
+
+      - name: Apply A-VPN branding
+        working-directory: hiddify
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/applicationId "app.hiddify.com"/applicationId "com.avpn.client"/' android/app/build.gradle
+          sed -i 's/android:label="Hiddify"/android:label="A-VPN"/g' android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="Hiddify"/android:label="A-VPN"/g' android/app/src/main/res/xml/*.xml || true
+          echo "A-VPN package id:"
+          grep -n 'applicationId' android/app/build.gradle
+          echo "Launcher label:"
+          grep -n 'android:label=' android/app/src/main/AndroidManifest.xml | head
+
+      - name: Build universal and device-specific APKs
+        working-directory: hiddify
+        shell: bash
+        run: |
+          set -o pipefail
+          make android-apk-release 2>&1 | tee avpn-build.log
+          mkdir -p out
+          apk_dir="build/app/outputs/flutter-apk"
+          find "$apk_dir" -maxdepth 1 -name '*.apk' -print
+          cp "$apk_dir/app-release.apk" out/A-VPN-universal.apk
+          for f in "$apk_dir"/*arm64*.apk "$apk_dir"/*arm*.apk "$apk_dir"/*x86_64*.apk; do
+            [ -f "$f" ] || continue
+            cp "$f" "out/A-VPN-$(basename "$f")"
+          done
+          cp LICENSE.md out/HIDDIFY-LICENSE.md
+          cp README.md out/UPSTREAM-README.md
+
+      - name: Upload A-VPN APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: A-VPN-Android
+          path: hiddify/out/*.apk
+          if-no-files-found: error
+          retention-days: 7
