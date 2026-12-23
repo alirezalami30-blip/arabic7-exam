@@ -25,7 +25,16 @@ jobs:
           repository: hiddify/hiddify-app
           ref: main
           path: hiddify
-          submodules: recursive
+          submodules: false
+
+      - name: Fetch Hiddify core over HTTPS
+        working-directory: hiddify
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          git submodule sync --recursive
+          git submodule update --init --depth=1 --recursive
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -51,11 +60,6 @@ jobs:
           set -euo pipefail
           sed -i 's/applicationId "app.hiddify.com"/applicationId "com.avpn.client"/' android/app/build.gradle
           sed -i 's/android:label="Hiddify"/android:label="A-VPN"/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's/android:label="Hiddify"/android:label="A-VPN"/g' android/app/src/main/res/xml/*.xml || true
-          echo "A-VPN package id:"
-          grep -n 'applicationId' android/app/build.gradle
-          echo "Launcher label:"
-          grep -n 'android:label=' android/app/src/main/AndroidManifest.xml | head
 
       - name: Build universal and device-specific APKs
         working-directory: hiddify
