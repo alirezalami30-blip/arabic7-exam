@@ -8,103 +8,232 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.VpnService
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.*
-import com.wireguard.android.backend.GoBackend
-import com.wireguard.android.backend.Tunnel
-import com.wireguard.config.Config
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
- private val io=Executors.newSingleThreadExecutor()
- private lateinit var backend:GoBackend
- private lateinit var ip:TextView
- private lateinit var status:TextView
- private lateinit var info:TextView
- private lateinit var fileInfo:TextView
- private lateinit var toggle:Button
- private var config:Config?=null
- private var up=false
- private val bg=Color.rgb(9,13,27)
- private val purple=Color.rgb(139,92,246)
- private val muted=Color.rgb(166,177,201)
- private val tunnel=object:Tunnel {
-  override fun getName()="IPGuard"
-  override fun onStateChange(newState:Tunnel.State){runOnUiThread{up=newState==Tunnel.State.UP;render()}}
- }
- override fun onCreate(savedInstanceState:Bundle?){
-  super.onCreate(savedInstanceState)
-  backend=GoBackend(applicationContext)
-  window.statusBarColor=bg;window.navigationBarColor=bg
-  val root=LinearLayout(this).apply{orientation=1;setPadding(dp(22),dp(28),dp(22),dp(24));setBackgroundColor(bg)}
-  val scroll=ScrollView(this).apply{addView(root)}
-  root.addView(label("IP GUARD • WIREGUARD",13,purple,true))
-  root.addView(label("محافظ واقعی IP",27,Color.WHITE,true))
-  root.addView(label("تونل رمزنگاری‌شده WireGuard",14,muted,false))
-  val card=LinearLayout(this).apply{orientation=1;gravity=Gravity.CENTER;setPadding(dp(18),dp(24),dp(18),dp(24));background=round(Color.rgb(20,28,49),24)}
-  card.addView(label("IP خروجی اینترنت",14,muted,true))
-  ip=label("در حال بررسی…",24,Color.WHITE,true);card.addView(ip)
-  status=label("وضعیت: قطع",15,Color.YELLOW,true);card.addView(status)
-  info=label("برای اتصال، فایل تنظیمات WireGuard لازم است.",12,muted,false);card.addView(info)
-  root.addView(card,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(22);bottomMargin=dp(16)})
-  val pick=button("وارد کردن فایل تنظیمات WireGuard")
-  pick.setOnClickListener{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="*/*"},701)}
-  root.addView(pick,params())
-  fileInfo=label("هنوز فایلی انتخاب نشده",12,muted,false);root.addView(fileInfo)
-  toggle=button("اتصال و پنهان‌کردن IP");toggle.isEnabled=false;toggle.setOnClickListener{toggleTunnel()}
-  root.addView(toggle,params())
-  val check=button("بررسی IP فعلی");check.setOnClickListener{refreshIp()};root.addView(check,params())
-  root.addView(label("روش استفاده",18,Color.WHITE,true))
-  root.addView(label("۱. فایل معتبر WireGuard با پسوند .conf را وارد کن.\n۲. اتصال را بزن و اجازه VPN اندروید را تأیید کن.\n۳. IP خروجی را دوباره بررسی کن.\n\nاین برنامه موتور واقعی WireGuard دارد، اما خودش سرور VPN ارائه نمی‌کند؛ فایل باید از سرویس‌دهنده یا سرور مورداعتماد خودت باشد. اندروید معمولاً فقط یک VPN را هم‌زمان فعال می‌کند.",13,muted,false))
-  setContentView(scroll);refreshIp()
- }
- @Deprecated("Compatibility")
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
-  super.onActivityResult(requestCode,resultCode,data)
-  if(requestCode==701&&resultCode==RESULT_OK)data?.data?.let{loadConfig(it)}
-  if(requestCode==702&&resultCode==RESULT_OK)connect()
- }
- private fun loadConfig(uri:Uri){
-  fileInfo.text="در حال اعتبارسنجی…"
-  io.execute{try{
-   val parsed=contentResolver.openInputStream(uri)?.use{Config.parse(it)}?:error("فایل قابل خواندن نیست")
-   runOnUiThread{config=parsed;fileInfo.text="فایل معتبر است • ${parsed.getPeers().size} سرور";toggle.isEnabled=true;info.text="تنظیمات آماده است."}
-  }catch(e:Exception){runOnUiThread{config=null;fileInfo.text="فایل نامعتبر است";toggle.isEnabled=false;info.text=e.message?:"خطا در خواندن فایل"}}
-  }
- }
- private fun toggleTunnel(){
-  if(up){toggle.isEnabled=false;io.execute{try{backend.setState(tunnel,Tunnel.State.DOWN,null)}catch(e:Exception){errorUi(e)}};return}
-  if(config==null)return
-  val p=VpnService.prepare(this)
-  if(p!=null)startActivityForResult(p,702) else connect()
- }
- private fun connect(){
-  val c=config?:return
-  toggle.isEnabled=false;status.text="وضعیت: در حال اتصال…"
-  io.execute{try{backend.setState(tunnel,Tunnel.State.UP,c);runOnUiThread{up=true;render();refreshIp()}}catch(e:Exception){errorUi(e)}}
- }
- private fun errorUi(e:Exception){runOnUiThread{up=false;status.text="وضعیت: اتصال ناموفق";status.setTextColor(Color.RED);info.text=e.message?:"اتصال برقرار نشد";toggle.text="تلاش دوباره";toggle.isEnabled=config!=null}}
- private fun render(){
-  status.text=if(up)"وضعیت: تونل WireGuard فعال" else "وضعیت: قطع"
-  status.setTextColor(if(up)Color.rgb(74,222,128) else Color.YELLOW)
-  info.text=if(up)"تونل فعال است؛ IP خروجی را بررسی کن." else "برای اتصال فایل تنظیمات WireGuard را وارد کن."
-  toggle.text=if(up)"قطع اتصال" else "اتصال و پنهان‌کردن IP";toggle.isEnabled=config!=null
- }
- private fun refreshIp(){
-  ip.text="در حال بررسی…"
-  io.execute{val result=try{val c=URL("https://api64.ipify.org").openConnection() as HttpURLConnection;c.connectTimeout=8000;c.readTimeout=8000;try{c.inputStream.bufferedReader().use{it.readText().trim().take(64)}}finally{c.disconnect()}}catch(e:Exception){null}
-   val vpn=(getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).allNetworks.any{getSystemService(Context.CONNECTIVITY_SERVICE).let{cm->(cm as ConnectivityManager).getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN)==true}}
-   runOnUiThread{ip.text=result?:"IP دریافت نشد";if(up&&vpn)info.text="VPN شناسایی شد؛ IP بالا باید IP خروجی تونل باشد. آن را با IP قبلی مقایسه کن."}
-  }
- }
- private fun label(s:String,size:Int,color:Int,bold:Boolean)=TextView(this).apply{text=s;textSize=size.toFloat();setTextColor(color);typeface=if(bold)Typeface.DEFAULT_BOLD else Typeface.DEFAULT;setPadding(0,dp(7),0,dp(7))}
- private fun button(s:String)=Button(this).apply{text=s;textSize=14f;isAllCaps=false;setTextColor(Color.WHITE);background=round(purple,15);minHeight=dp(52);stateListAnimator=null}
- private fun round(c:Int,r:Int)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat()}
- private fun params()=LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)}
- private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    private val worker = Executors.newSingleThreadExecutor()
+    private val bg = Color.rgb(11, 15, 25)
+    private val card = Color.rgb(17, 24, 39)
+    private val border = Color.rgb(31, 41, 55)
+    private val purple = Color.rgb(124, 58, 237)
+    private val blue = Color.rgb(37, 99, 235)
+    private val cyan = Color.rgb(34, 211, 238)
+    private val white = Color.rgb(249, 250, 251)
+    private val grey = Color.rgb(156, 163, 175)
+    private lateinit var ipText: TextView
+    private lateinit var vpnText: TextView
+    private lateinit var connectButton: Button
+    private lateinit var refreshButton: Button
+    private lateinit var root: LinearLayout
+    private var vpnActive = false
+    private var lastIp: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = 0
+        buildScreen()
+        refreshStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::vpnText.isInitialized) refreshStatus()
+    }
+
+    private fun buildScreen() {
+        val scroll = ScrollView(this).apply { setBackgroundColor(bg); isFillViewport = true }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(28))
+            setBackgroundColor(bg)
+        }
+        scroll.addView(root)
+        setContentView(scroll)
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val logo = TextView(this).apply {
+            text = "◈"; textSize = 25f; gravity = Gravity.CENTER
+            setTextColor(white); background = gradient( purple, blue, 16)
+        }
+        header.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        brand.addView(text("A-VPN", 19, white, true))
+        brand.addView(text("CLOUDFLARE WARP • SMART PROTECTION", 9, grey, true))
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val chip = text("FREE", 11, cyan, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(Color.rgb(13, 47, 59), 40, cyan)
+        }
+        header.addView(chip)
+        root.addView(header)
+        addSpace(25)
+
+        root.addView(text("اتصال امن، بدون پیچیدگی", 23, white, true))
+        root.addView(text("با یک لمس، برنامه رسمی Cloudflare WARP را باز کن.", 13, grey, false))
+        addSpace(20)
+
+        val serverCard = panel()
+        val serverRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
+        serverRow.addView(text("🌐", 26, white, true))
+        val serverLabels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        serverLabels.addView(text("مسیریابی خودکار", 15, white, true))
+        serverLabels.addView(text("Cloudflare بهترین مسیر در دسترس را انتخاب می‌کند", 10, grey, false))
+        serverRow.addView(serverLabels, LinearLayout.LayoutParams(0, -2, 1f))
+        serverRow.addView(text("AUTO  ›", 11, cyan, true))
+        serverCard.addView(serverRow)
+        root.addView(serverCard)
+        addSpace(22)
+
+        val hero = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        val ring = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(purple, blue, cyan)).apply { shape = GradientDrawable.OVAL }
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+        }
+        connectButton = Button(this).apply {
+            text = "اتصال به WARP"
+            textSize = 15f; isAllCaps = false; setTextColor(white)
+            background = rounded(card, 100, border)
+            stateListAnimator = null
+            setOnClickListener { openWarp() }
+        }
+        ring.addView(connectButton, FrameLayout.LayoutParams(dp(174), dp(174), Gravity.CENTER))
+        hero.addView(ring, LinearLayout.LayoutParams(dp(190), dp(190)))
+        addSpace(15)
+        vpnText = text("در انتظار بررسی وضعیت", 14, grey, true)
+        hero.addView(vpnText)
+        root.addView(hero)
+        addSpace(23)
+
+        val ipPanel = panel()
+        ipPanel.addView(text("IP عمومی فعلی", 12, grey, true))
+        ipText = text("در حال بررسی…", 25, white, true)
+        ipPanel.addView(ipText)
+        val ipHint = text("بعد از فعال‌کردن WARP دوباره بررسی کن تا تغییر IP را ببینی.", 10, grey, false)
+        ipPanel.addView(ipHint)
+        root.addView(ipPanel)
+        addSpace(12)
+
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        stats.addView(statCard("هزینه", "رایگان", cyan), LinearLayout.LayoutParams(0, dp(82), 1f))
+        stats.addView(spaceView(10), LinearLayout.LayoutParams(dp(10), 1))
+        stats.addView(statCard("سرور", "خودکار", Color.rgb(167,139,250)), LinearLayout.LayoutParams(0, dp(82), 1f))
+        stats.addView(spaceView(10), LinearLayout.LayoutParams(dp(10), 1))
+        stats.addView(statCard("حالت", "WARP", cyan), LinearLayout.LayoutParams(0, dp(82), 1f))
+        root.addView(stats)
+        addSpace(18)
+
+        refreshButton = actionButton("بررسی دوباره IP و وضعیت")
+        refreshButton.setOnClickListener { refreshStatus() }
+        root.addView(refreshButton, matchWrap())
+        addSpace(10)
+
+        val open = actionButton("باز کردن برنامه Cloudflare WARP")
+        open.setOnClickListener { openWarp() }
+        root.addView(open, matchWrap())
+        addSpace(20)
+
+        root.addView(text("نکته‌های مهم", 16, white, true))
+        root.addView(text(
+            "• اتصال واقعی توسط برنامه رسمی Cloudflare WARP انجام می‌شود.\n" +
+            "• این برنامه خودش تونل VPN یا سرور اختصاصی ایجاد نمی‌کند و وضعیت اتصال را از اندروید می‌خواند.\n" +
+            "• WARP کشور یا شهر دلخواه برای انتخاب دستی ارائه نمی‌کند؛ مسیر را خودکار تعیین می‌کند.\n" +
+            "• برای استفاده، WARP را نصب و داخل آن کلید اتصال را روشن کن؛ سپس به A‑VPN برگرد و وضعیت و IP را بررسی کن.\n" +
+            "• هیچ سرعت، پینگ یا تغییر IP ساختگی نمایش داده نمی‌شود.",
+            12, grey, false
+        ))
+        addSpace(18)
+        root.addView(text("A‑VPN  •  نسخه 1.0", 10, grey, false).apply { gravity = Gravity.CENTER })
+    }
+
+    private fun openWarp() {
+        val launch = packageManager.getLaunchIntentForPackage("com.cloudflare.onedotonedotonedotone")
+        if (launch != null) {
+            startActivity(launch)
+        } else {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.cloudflare.onedotonedotonedotone")))
+            } catch (_: Exception) {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://1.1.1.1/")))
+            }
+        }
+    }
+
+    private fun refreshStatus() {
+        if (!::vpnText.isInitialized) return
+        refreshButton.isEnabled = false
+        vpnText.text = "در حال بررسی وضعیت شبکه…"
+        worker.execute {
+            val currentIp = try {
+                val conn = URL("https://api64.ipify.org").openConnection() as HttpURLConnection
+                conn.connectTimeout = 7000
+                conn.readTimeout = 7000
+                try { conn.inputStream.bufferedReader().use { it.readText().trim().take(64) } }
+                finally { conn.disconnect() }
+            } catch (_: Exception) { null }
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val activeVpn = cm.allNetworks.any { network ->
+                cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+            runOnUiThread {
+                vpnActive = activeVpn
+                lastIp = currentIp
+                ipText.text = currentIp ?: "دریافت IP ناموفق بود"
+                vpnText.text = if (activeVpn) "یک اتصال VPN در اندروید فعال است" else "اتصال VPN شناسایی نشد"
+                vpnText.setTextColor(if (activeVpn) cyan else grey)
+                connectButton.text = if (activeVpn) "باز کردن تنظیمات WARP" else "اتصال به WARP"
+                refreshButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun panel() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(15), dp(16), dp(15))
+        background = rounded(card, 22, border)
+    }
+
+    private fun statCard(title: String, value: String, tint: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        background = rounded(card, 18, border)
+        addView(text(title, 11, grey, false))
+        addView(text(value, 16, tint, true))
+    }
+
+    private fun actionButton(title: String) = Button(this).apply {
+        text = title; textSize = 13f; isAllCaps = false; setTextColor(white)
+        background = rounded(Color.rgb(30, 41, 59), 16, border)
+        stateListAnimator = null; minHeight = dp(50)
+    }
+
+    private fun text(value: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply {
+        text = value; textSize = size.toFloat(); setTextColor(color)
+        typeface = if (bold) Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
+        setPadding(0, dp(4), 0, dp(4))
+    }
+
+    private fun rounded(color: Int, radius: Int, stroke: Int) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); setStroke(dp(1), stroke)
+    }
+
+    private fun gradient(a: Int, b: Int, radius: Int) = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR, intArrayOf(a, b)
+    ).apply { cornerRadius = dp(radius).toFloat() }
+
+    private fun addSpace(height: Int) { root.addView(View(this), LinearLayout.LayoutParams(1, dp(height))) }
+    private fun spaceView(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(height), 1) }
+    private fun matchWrap() = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
