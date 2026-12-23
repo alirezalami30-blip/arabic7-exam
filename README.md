@@ -1,15 +1,17 @@
-# IP Guard
+# A-VPN
 
-Android privacy checker companion app.
+A polished Android companion app for Cloudflare WARP.
 
-## Features
-- Checks the public egress IP over HTTPS.
+## What it does
+- Opens the official Cloudflare WARP Android app (or its Play Store listing if not installed).
+- Checks the current public egress IP over HTTPS.
 - Detects whether Android reports an active VPN transport.
-- Links to the official Play Store listings for Proton VPN and Cloudflare WARP.
-- Builds a debug APK through GitHub Actions.
+- Uses an automatic-routing presentation; no fake country list, ping, throughput, or connection timer.
 
-## Important limitations
-This app is **not itself a VPN**. It does not create a tunnel, change your public IP, or guarantee DNS-leak protection. Install and connect a VPN provider separately, then return to IP Guard to check the visible public IP. Android normally allows only one active VPN service per user/profile.
+## Important technical limitation
+Android does not provide third-party apps with a public API to silently control Cloudflare WARP. The actual VPN tunnel is created and controlled by the official WARP app. A-VPN is a companion dashboard and does not claim to be a VPN engine or a Cloudflare Workers tunnel.
+
+Cloudflare WARP automatically selects its route; it does not offer arbitrary country/city selection in the free mode.
 
 ## Build
-Run the workflow named Build IP Guard APK in GitHub Actions. Download the IP-Guard-debug artifact from the completed run.
+GitHub Actions runs **Build A-VPN APK** on pushes to main. Download the `A-VPN-debug` artifact from the completed workflow.
